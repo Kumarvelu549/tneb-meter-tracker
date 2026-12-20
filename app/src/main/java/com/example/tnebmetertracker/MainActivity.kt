@@ -1,11 +1,16 @@
 package com.example.tnebmetertracker
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -48,10 +53,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MeterTrackerScreen() {
     val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("tneb_meter_prefs", Context.MODE_PRIVATE)
+    }
 
-    var previousReadingInput by remember { mutableStateOf("") }
+    var serviceNumberInput by remember {
+        mutableStateOf(prefs.getString("service_number", "") ?: "")
+    }
+    var previousReadingInput by remember {
+        mutableStateOf(prefs.getString("last_bill_reading", "") ?: "")
+    }
     var currentReadingInput by remember { mutableStateOf("") }
-    var daysLeftInput by remember { mutableStateOf("30") }
+    var daysLeftInput by remember {
+        mutableStateOf(prefs.getString("days_left", "30") ?: "30")
+    }
     var statusMessage by remember { mutableStateOf("Take a photo or upload a meter snapshot.") }
     var isProcessing by remember { mutableStateOf(false) }
 
@@ -131,8 +146,44 @@ fun MeterTrackerScreen() {
             color = Color.Gray
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
+        // Service Number & Portal Button
+        OutlinedTextField(
+            value = serviceNumberInput,
+            onValueChange = {
+                serviceNumberInput = it
+                prefs.edit().putString("service_number", it).apply()
+            },
+            label = { Text("Service Connection / Consumer No.") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = {
+                val number = serviceNumberInput.trim()
+                if (number.isNotEmpty()) {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("TNEB Consumer No", number))
+                    Toast.makeText(context, "Consumer No. copied! Opening TNEB portal...", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Opening TNEB portal...", Toast.LENGTH_SHORT).show()
+                }
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.tnebnet.org/awp/login"))
+                context.startActivity(intent)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Copy No. & Open TNEB Portal")
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Action Buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -165,12 +216,16 @@ fun MeterTrackerScreen() {
             color = MaterialTheme.colorScheme.secondary
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
+        // Input Fields (Auto-saved)
         OutlinedTextField(
             value = previousReadingInput,
-            onValueChange = { previousReadingInput = it },
-            label = { Text("Last Bill Meter Reading (kWh)") },
+            onValueChange = {
+                previousReadingInput = it
+                prefs.edit().putString("last_bill_reading", it).apply()
+            },
+            label = { Text("Last Bill Meter Reading (kWh) — Auto-saved") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
@@ -191,7 +246,10 @@ fun MeterTrackerScreen() {
 
         OutlinedTextField(
             value = daysLeftInput,
-            onValueChange = { daysLeftInput = it },
+            onValueChange = {
+                daysLeftInput = it
+                prefs.edit().putString("days_left", it).apply()
+            },
             label = { Text("Days Left in Billing Cycle (out of 60)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
@@ -200,6 +258,7 @@ fun MeterTrackerScreen() {
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        // Results Card
         if (usedUnits != null && remainingUnits != null && safeDailyLimit != null) {
             val isExceeded = remainingUnits < 0
             val cardColor = if (isExceeded) Color(0xFFFFEBEE) else Color(0xFFE8F5E9)
